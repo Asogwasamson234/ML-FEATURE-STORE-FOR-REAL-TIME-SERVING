@@ -1,0 +1,7 @@
+feast>=0.40,<1
+pyspark>=3.5,<4
+redis>=5,<7
+pandas>=2.2,<3
+pyarrow>=16,<20
+scikit-learn>=1.5,<2
+pytest>=8,<9
