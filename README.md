@@ -46,6 +46,7 @@ feature_repo/
   entities.py
   features.py
 src/
+  feature_config.py
   generate_transactions.py
   engineer_features_spark.py
   train_model.py
@@ -69,7 +70,10 @@ Features include:
 - Total transaction amount
 - Active transaction span in days
 
-The entity key is `customer_id`.
+The entity key is `customer_id`. Spark calculates features only from transactions
+before the fixed feature cutoff; the training label is whether a transaction
+above $100 occurs in the later outcome window. Keeping the label separate avoids
+using future outcomes as model features.
 
 ## Prerequisites
 
@@ -107,27 +111,23 @@ The entity key is `customer_id`.
    spark-submit src/engineer_features_spark.py
    ```
 
-5. Apply the Feast registry:
+   This writes `data/customer_features.parquet` for Feast and
+   `data/customer_labels.parquet` for supervised training.
+
+5. Apply the Feast registry and materialize online features to Redis:
 
    ```powershell
-   cd feature_repo
-   feast apply
-   cd ..
+   feast -c feature_repo apply
+   feast -c feature_repo materialize-incremental ([DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ss"))
    ```
 
-6. Materialize features to Redis:
-
-   ```powershell
-   feast -c feature_repo materialize-incremental 2026-12-15T17:00:00
-   ```
-
-7. Train the model using offline features:
+6. Train the model using Feast point-in-time historical features:
 
    ```powershell
    python src/train_model.py
    ```
 
-8. Serve a prediction using online Redis features:
+7. Serve a prediction using online Redis features:
 
    ```powershell
    python src/serve_prediction.py --customer-id 42
@@ -140,17 +140,19 @@ The entity key is `customer_id`.
 `feature_repo/features.py` defines:
 
 - The offline source
-- The Redis online store
 - Feature schemas
 - The feature view
 
-The source for historical queries is Spark-generated Parquet. The online source is Redis populated by `feast materialize`.
+The source for historical queries is Spark-generated Parquet. Feast uses the
+Redis online store configured in `feature_store.yaml`, populated by
+`materialize-incremental`.
 
 ## Consistency
 
 Both training and inference use Feast:
 
-- Training calls `get_historical_features()` for point-in-time feature retrieval.
+- Training calls `get_historical_features()` at the outcome timestamp for
+  point-in-time feature retrieval.
 - Inference calls `get_online_features()` for Redis lookups.
 - Feature names and schemas come from the same feature view.
 

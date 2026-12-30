@@ -1,10 +1,14 @@
+from pathlib import Path
+
 from feast import FeatureView, Field
 from feast.types import Float32, Int64
 from feast.infra.offline_stores.file_source import FileSource
 from entities import customer
 
+ROOT = Path(__file__).resolve().parents[1]
+
 customer_stats_source = FileSource(
-    path="../data/customer_features.parquet",
+    path=str(ROOT / "data" / "customer_features.parquet"),
     timestamp_field="feature_timestamp",
 )
 

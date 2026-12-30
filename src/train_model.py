@@ -1,46 +1,39 @@
 """Train a model using Feast historical features."""
 
-import random
 from pathlib import Path
 
 import pandas as pd
 from feast import FeatureStore
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
-from sklearn.model_selection import train_split
+from sklearn.model_selection import train_test_split
 import joblib
+
+from feature_config import FEATURE_COLUMNS
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_DIR = ROOT / "models"
-MODEL_DIR.mkdir(exist_ok=True)
-
-FEATURE_COLUMNS = [
-    "transaction_count",
-    "average_amount",
-    "maximum_amount",
-    "amount_stddev",
-    "total_amount",
-    "active_days",
-]
 
 
 def main() -> None:
-    random.seed(42)
+    labels_path = ROOT / "data" / "customer_labels.parquet"
+    if not labels_path.exists():
+        raise SystemExit(
+            "Generate and engineer data first; missing "
+            f"{labels_path}. See the README quick start."
+        )
+
+    labels = pd.read_parquet(labels_path)
+    if labels["target"].nunique() < 2:
+        raise ValueError("Training labels must contain both target classes.")
+
     store = FeatureStore(repo_path=str(ROOT / "feature_repo"))
-
-    customer_ids = pd.DataFrame({"customer_id": range(1, 101)})
-    customer_ids["event_timestamp"] = pd.Timestamp.now(tz="UTC")
-
     training = store.get_historical_features(
-        entity_df=customer_ids,
+        entity_df=labels,
         features=[f"customer_stats:{name}" for name in FEATURE_COLUMNS],
     ).to_df()
 
-    training["target"] = (
-        (training["average_amount"] > training["average_amount"].median()).astype(int)
-    )
-
-    x_train, x_test, y_train, y_test = train_split(
+    x_train, x_test, y_train, y_test = train_test_split(
         training[FEATURE_COLUMNS].fillna(0),
         training["target"],
         test_size=0.25,
@@ -52,6 +45,7 @@ def main() -> None:
 
     predictions = model.predict_proba(x_test)[:, 1]
     print(f"Validation ROC-AUC: {roc_auc_score(y_test, predictions):.3f}")
+    MODEL_DIR.mkdir(exist_ok=True)
     joblib.dump(model, MODEL_DIR / "high_value_customer.joblib")
     print(f"Saved model to {MODEL_DIR / 'high_value_customer.joblib'}")
 
